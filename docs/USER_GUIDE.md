@@ -3,27 +3,22 @@
 ## Opening the app
 Open your SoupStation link — the dashboard appears straight away (no login). Anyone with the link can use it, so share it only with people you trust.
 
-## Record today's sales (the daily routine)
-1. Tap **Add** (phone, bottom bar) or **Add Daily Sales** (computer sidebar). The dashboard's **Quick Sales Entry** works too.
-2. The date is already today. Change it only if you are entering a past day.
-3. Type how many **Manchow Soup** and **Manchow Soup with Papdi** you sold — or tap **+ / −**. Leave a box empty if you sold none.
-4. Check the dark summary bar: **Total Quantity** and **Total Revenue** update as you type (e.g. 20 + 15 → 35 soups, ₹1,475).
-5. Tap **Save Daily Sales**. A green message confirms it was saved to Google Sheets. If it says **Not saved**, nothing was stored — check your internet and tap Save again.
+## Record an order (for every customer)
+1. Tap **Add** (phone, bottom bar) or **Add Order** (computer sidebar). The dashboard's **Quick Order Entry** works too.
+2. The date is already today. Change it only if you are entering an older order.
+3. Type how many **Manchow Soup** and **Manchow Soup with Papdi** this customer bought — or tap **+ / −**.
+4. Tap **Cash** or **Online** for how the customer paid (required).
+5. Check the dark bar (**Soups** and **Order Total**), then tap **Save Order**. The form clears, ready for the next customer.
 
-**Already entered this date?** A yellow note tells you. Saving shows *Update existing sales?* with the old and new numbers side by side. Choose **Yes, update record** to replace it, or **Cancel**. The app never creates a second entry for the same day. Tap **Load values** in the yellow note to start from the saved numbers.
+Below the form you see **Orders on <date>** with every order's time, items, payment and amount, plus the day's **Cash** and **Online** totals. Tapping Save twice can't create a duplicate order.
 
-## Edit a day
-- **Sales History** → pencil icon on the day, or
-- **Dashboard → Recent Sales** → tap the day, or
-- **Add Daily Sales** → pick that date → **Load values**.
+## Edit or delete an order
+Tap the order in any orders list (Add Order page, Dashboard → Today's Orders, or History → **Orders** on a day). Change items, date or payment → **Update Order**, or **Delete order** → confirm. The price the order was sold at is kept.
 
-Change the numbers → **Update Daily Sales** → confirm. The price that applied on that day is kept.
-
-## Delete a day
-**Sales History** → bin icon (or open the day with the eye icon → **Delete**) → **Delete permanently**. Dashboard and reports update immediately.
+Days entered before payment tracking existed appear as one order with payment **Not recorded**. Open it and choose Cash or Online if you know.
 
 ## View history
-**Sales History** shows every recorded day with totals at the bottom.
+**Sales History** shows every day (sum of its orders) with Orders, Cash and Online columns and totals at the bottom. Tap **Orders** on a day to see each order.
 - **Month** — show one month.
 - **Date** — jump to one exact day.
 - **Newest/Oldest first** — sort.
@@ -45,7 +40,8 @@ Change the numbers → **Update Daily Sales** → confirm. The price that applie
 
 ## Your data
 Everything is stored in the Google Sheet **SoupStation_Sales_Data** in your own Google Drive:
-- `DailySales` — one row per day (quantities, prices, revenue, totals, last updated time)
+- `Orders` — one row per customer order (time, payment Cash/Online, quantities, prices, total) — this is the master data
+- `DailySales` — one summary row per day, kept up to date by the app (orders, cash, online, totals). Edit orders in the app, not here.
 - `Products` — soups and current prices
 - `Settings` — business settings
 

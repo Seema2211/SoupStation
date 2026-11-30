@@ -1,8 +1,8 @@
 "use client";
 
-import { Award, BarChart3, CalendarDays, IndianRupee, PieChart as PieIcon, Soup, TrendingUp } from "lucide-react";
+import { Award, BarChart3, CalendarDays, IndianRupee, PieChart as PieIcon, Soup, TrendingUp, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
-import { ColumnChart, DistributionChart, MultiLineChart } from "@/components/features/charts/Charts";
+import { ColumnChart, DistributionChart, MultiLineChart, PaymentSplit } from "@/components/features/charts/Charts";
 import { DataGate } from "@/components/features/DataGate";
 import { colorIndexOf, MonthSelect, monthOptions, productsForDisplay } from "@/components/features/shared";
 import type { AppData } from "@/components/providers/DataProvider";
@@ -110,6 +110,11 @@ function Analytics({ data }: { data: AppData }) {
               items={scopedSummary.products.map((p) => ({ name: p.productName, quantity: p.quantity, revenue: p.revenue, colorIndex: colorIndexOf(products, p.productId) }))}
               valueFormat={money}
             />
+          </Card>
+
+          <Card className="lg:col-span-2">
+            <CardTitle icon={Wallet}>Cash vs Online</CardTitle>
+            <PaymentSplit payments={scopedSummary.payments} valueFormat={money} />
           </Card>
         </div>
       )}

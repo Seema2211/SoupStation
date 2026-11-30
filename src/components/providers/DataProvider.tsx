@@ -4,12 +4,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { apiFetch, errorMessage } from "@/lib/client/api-client";
 import { todayIso } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import type { AppSettings, Product, SaleRecord } from "@/lib/types";
+import type { AppSettings, Order, Product, SaleRecord } from "@/lib/types";
 
 export interface AppData {
   settings: AppSettings;
   products: Product[];
+  /** One entry per day (sum of that day's orders), newest first. */
   records: SaleRecord[];
+  /** Individual orders on/after `ordersSince`. Older days: fetch with useDayOrders. */
+  orders: Order[];
+  ordersSince: string;
   warnings: string[];
 }
 

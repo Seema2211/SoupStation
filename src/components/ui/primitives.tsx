@@ -1,4 +1,5 @@
-import { AlertTriangle, Loader2, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Banknote, HelpCircle, Loader2, Smartphone, type LucideIcon } from "lucide-react";
+import { PAYMENT_LABELS, type PaymentMethod } from "@/lib/types";
 import type { ComponentProps, ReactNode } from "react";
 
 export function cx(...classes: (string | false | null | undefined)[]): string {
@@ -147,4 +148,22 @@ export function SeriesDot({ index }: { index: number }) {
 export const SERIES_COLORS = ["#ea580c", "#0d9488", "#7c3aed", "#ca8a04", "#db2777"];
 export function seriesColor(index: number): string {
   return SERIES_COLORS[index] ?? "#8a7a70";
+}
+
+/** Payment colours (validated pair, distinct from product colours). Always shown with a text label. */
+export const PAYMENT_COLORS: Record<PaymentMethod, string> = { cash: "#16a34a", online: "#7c3aed", unrecorded: "#8a7a70" };
+
+export function PaymentBadge({ method }: { method: PaymentMethod }) {
+  const Icon = method === "cash" ? Banknote : method === "online" ? Smartphone : HelpCircle;
+  const cls = {
+    cash: "bg-green-50 text-green-800 ring-green-200",
+    online: "bg-violet-50 text-violet-800 ring-violet-200",
+    unrecorded: "bg-cream-100 text-broth-700 ring-cream-300",
+  }[method];
+  return (
+    <span className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1", cls)}>
+      <Icon className="size-3.5" aria-hidden />
+      {PAYMENT_LABELS[method]}
+    </span>
+  );
 }

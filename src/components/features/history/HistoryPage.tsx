@@ -1,32 +1,26 @@
 "use client";
 
-import { ArrowDownUp, CalendarSearch, Eye, History as HistoryIcon, Pencil, Sigma, Trash2, X } from "lucide-react";
+import { ArrowDownUp, CalendarSearch, Eye, History as HistoryIcon, Plus, Sigma, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { DataGate } from "@/components/features/DataGate";
+import { DayOrdersList } from "@/components/features/sales/DayOrdersList";
 import { colorIndexOf, MonthSelect, monthOptions, productsForDisplay } from "@/components/features/shared";
 import type { AppData } from "@/components/providers/DataProvider";
 import { useAppData } from "@/components/providers/DataProvider";
-import { useToast } from "@/components/providers/ToastProvider";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Button, Card, CardTitle, EmptyState, PageHeader, SeriesDot } from "@/components/ui/primitives";
-import { useSalesMutations } from "@/hooks/useSalesMutations";
 import { filterByMonth, groupByMonth, quantityOf, summarize } from "@/lib/calc";
-import { errorMessage } from "@/lib/client/api-client";
 import { formatLongDate, formatMonth, formatShortDate } from "@/lib/dates";
 import type { SaleRecord } from "@/lib/types";
 
 function History({ data }: { data: AppData }) {
-  const { today, money, reload } = useAppData();
-  const toast = useToast();
-  const { remove, pending } = useSalesMutations();
+  const { today, money } = useAppData();
   const { records, products } = data;
 
   const [month, setMonth] = useState("all");
   const [dateQuery, setDateQuery] = useState("");
   const [newestFirst, setNewestFirst] = useState(true);
-  const [viewing, setViewing] = useState<SaleRecord | null>(null);
-  const [deleting, setDeleting] = useState<SaleRecord | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
 
   const columns = productsForDisplay(products, records);
   const months = monthOptions(records, today);
@@ -40,31 +34,17 @@ function History({ data }: { data: AppData }) {
   const filteredSummary = summarize(filtered, columns);
   const overall = summarize(records, columns);
   const monthly = [...groupByMonth(records)].reverse();
-
-  async function confirmDelete() {
-    if (!deleting) return;
-    try {
-      await remove(deleting.date);
-      toast("success", `Deleted sales for ${formatLongDate(deleting.date)}`);
-      setDeleting(null);
-      setViewing(null);
-      await reload();
-    } catch (err) {
-      toast("error", `Not deleted: ${errorMessage(err)}`);
-      setDeleting(null);
-    }
-  }
-
+  const viewingDay: SaleRecord | undefined = viewing ? records.find((r) => r.date === viewing) : undefined;
   const isFiltered = month !== "all" || !!dateQuery;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Sales History"
-        subtitle={`${records.length} day${records.length === 1 ? "" : "s"} recorded`}
+        subtitle={`${records.length} day${records.length === 1 ? "" : "s"} · ${overall.orders} orders`}
         actions={
           <Link href="/sales/new" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-soup-500 px-4 text-sm font-semibold text-white hover:bg-soup-600">
-            Add sales
+            <Plus className="size-4" aria-hidden /> Add order
           </Link>
         }
       />
@@ -103,8 +83,8 @@ function History({ data }: { data: AppData }) {
         </div>
 
         {filtered.length === 0 ? (
-          <EmptyState icon={HistoryIcon} title={records.length ? "No sales match these filters" : "No sales recorded yet"}>
-            {records.length ? "Try another month or clear the date filter." : "Your saved days will appear here."}
+          <EmptyState icon={HistoryIcon} title={records.length ? "No sales match these filters" : "No orders recorded yet"}>
+            {records.length ? "Try another month or clear the date filter." : "Your saved orders will appear here, grouped by day."}
           </EmptyState>
         ) : (
           <>
@@ -115,16 +95,19 @@ function History({ data }: { data: AppData }) {
                   <tr className="border-b border-cream-200 text-left text-xs uppercase tracking-wide text-broth-700">
                     <th className="py-2 pr-3 font-semibold">Date</th>
                     {columns.map((p) => (
-                      <th key={p.id} className="px-3 py-2 text-right font-semibold">
+                      <th key={p.id} className="px-2 py-2 text-right font-semibold">
                         <span className="inline-flex items-center gap-1.5">
                           <SeriesDot index={colorIndexOf(products, p.id)} />
                           {p.name}
                         </span>
                       </th>
                     ))}
-                    <th className="px-3 py-2 text-right font-semibold">Total Qty</th>
-                    <th className="px-3 py-2 text-right font-semibold">Total Revenue</th>
-                    <th className="py-2 pl-3 text-right font-semibold">Action</th>
+                    <th className="px-2 py-2 text-right font-semibold">Qty</th>
+                    <th className="px-2 py-2 text-right font-semibold">Orders</th>
+                    <th className="px-2 py-2 text-right font-semibold">Cash</th>
+                    <th className="px-2 py-2 text-right font-semibold">Online</th>
+                    <th className="px-2 py-2 text-right font-semibold">Total Revenue</th>
+                    <th className="py-2 pl-2 text-right font-semibold">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-cream-200">
@@ -132,14 +115,19 @@ function History({ data }: { data: AppData }) {
                     <tr key={r.date} className="hover:bg-cream-50">
                       <td className="py-2.5 pr-3 font-medium text-broth-900">{formatShortDate(r.date)}</td>
                       {columns.map((p) => (
-                        <td key={p.id} className="px-3 py-2.5 text-right tabular-nums">
+                        <td key={p.id} className="px-2 py-2.5 text-right tabular-nums">
                           {quantityOf(r, p.id)}
                         </td>
                       ))}
-                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{r.totalQuantity}</td>
-                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{money(r.totalRevenue)}</td>
-                      <td className="py-2.5 pl-3">
-                        <RowActions record={r} onView={setViewing} onDelete={setDeleting} />
+                      <td className="px-2 py-2.5 text-right font-semibold tabular-nums">{r.totalQuantity}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{r.orderCount}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{money(r.payments.cash.revenue)}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{money(r.payments.online.revenue)}</td>
+                      <td className="px-2 py-2.5 text-right font-semibold tabular-nums">{money(r.totalRevenue)}</td>
+                      <td className="py-2.5 pl-2 text-right">
+                        <button type="button" onClick={() => setViewing(r.date)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-soup-700 hover:bg-cream-200">
+                          <Eye className="size-4" aria-hidden /> Orders
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -148,43 +136,57 @@ function History({ data }: { data: AppData }) {
                   <tr className="border-t-2 border-cream-300 bg-cream-50 font-bold text-broth-900">
                     <td className="py-2.5 pr-3">{isFiltered ? "Filtered total" : "Overall total"}</td>
                     {columns.map((p) => (
-                      <td key={p.id} className="px-3 py-2.5 text-right tabular-nums">
+                      <td key={p.id} className="px-2 py-2.5 text-right tabular-nums">
                         {filteredSummary.products.find((x) => x.productId === p.id)?.quantity ?? 0}
                       </td>
                     ))}
-                    <td className="px-3 py-2.5 text-right tabular-nums">{filteredSummary.totalQuantity}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{money(filteredSummary.totalRevenue)}</td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">{filteredSummary.totalQuantity}</td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">{filteredSummary.orders}</td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">{money(filteredSummary.payments.cash.revenue)}</td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">{money(filteredSummary.payments.online.revenue)}</td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">{money(filteredSummary.totalRevenue)}</td>
                     <td />
                   </tr>
                 </tfoot>
               </table>
+              {filteredSummary.payments.unrecorded.revenue > 0 && (
+                <p className="mt-2 text-xs text-broth-700">
+                  {money(filteredSummary.payments.unrecorded.revenue)} was entered before payment tracking (not counted as cash or online).
+                </p>
+              )}
             </div>
 
             {/* Mobile cards */}
             <ul className="space-y-3 md:hidden">
               {filtered.map((r) => (
-                <li key={r.date} className="rounded-xl border border-cream-200 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-broth-900">{formatShortDate(r.date)}</p>
-                      <p className="text-xs text-broth-700">{r.totalQuantity} soups</p>
+                <li key={r.date}>
+                  <button type="button" onClick={() => setViewing(r.date)} className="w-full rounded-xl border border-cream-200 p-3 text-left hover:bg-cream-50">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-broth-900">{formatShortDate(r.date)}</p>
+                        <p className="text-xs text-broth-700">
+                          {r.orderCount} orders · {r.totalQuantity} soups
+                        </p>
+                      </div>
+                      <p className="text-lg font-bold tabular-nums text-broth-900">{money(r.totalRevenue)}</p>
                     </div>
-                    <p className="text-lg font-bold tabular-nums text-broth-900">{money(r.totalRevenue)}</p>
-                  </div>
-                  <div className="mt-2 space-y-0.5 text-sm">
-                    {columns.map((p) => (
-                      <p key={p.id} className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1.5 text-broth-700">
-                          <SeriesDot index={colorIndexOf(products, p.id)} />
-                          {p.name}
-                        </span>
-                        <span className="tabular-nums">{quantityOf(r, p.id)}</span>
-                      </p>
-                    ))}
-                  </div>
-                  <div className="mt-2 border-t border-cream-200 pt-2">
-                    <RowActions record={r} onView={setViewing} onDelete={setDeleting} />
-                  </div>
+                    <div className="mt-2 space-y-0.5 text-sm">
+                      {columns.map((p) => (
+                        <p key={p.id} className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 text-broth-700">
+                            <SeriesDot index={colorIndexOf(products, p.id)} />
+                            {p.name}
+                          </span>
+                          <span className="tabular-nums">{quantityOf(r, p.id)}</span>
+                        </p>
+                      ))}
+                    </div>
+                    <p className="mt-2 flex justify-between border-t border-cream-200 pt-2 text-xs">
+                      <span className="text-green-800">Cash {money(r.payments.cash.revenue)}</span>
+                      <span className="text-violet-800">Online {money(r.payments.online.revenue)}</span>
+                      <span className="font-semibold text-soup-700">View orders →</span>
+                    </p>
+                  </button>
                 </li>
               ))}
               <li className="rounded-xl bg-cream-50 p-3 text-sm font-bold text-broth-900">
@@ -192,7 +194,10 @@ function History({ data }: { data: AppData }) {
                   <span>{isFiltered ? "Filtered total" : "Overall total"}</span>
                   <span className="tabular-nums">{money(filteredSummary.totalRevenue)}</span>
                 </p>
-                <p className="text-xs font-medium text-broth-700">{filteredSummary.totalQuantity} soups</p>
+                <p className="text-xs font-medium text-broth-700">
+                  {filteredSummary.orders} orders · {filteredSummary.totalQuantity} soups · Cash {money(filteredSummary.payments.cash.revenue)} · Online{" "}
+                  {money(filteredSummary.payments.online.revenue)}
+                </p>
               </li>
             </ul>
           </>
@@ -208,6 +213,7 @@ function History({ data }: { data: AppData }) {
                 <tr className="border-b border-cream-200 text-left text-xs uppercase tracking-wide text-broth-700">
                   <th className="py-2 pr-3 font-semibold">Month</th>
                   <th className="px-3 py-2 text-right font-semibold">Days</th>
+                  <th className="px-3 py-2 text-right font-semibold">Orders</th>
                   <th className="px-3 py-2 text-right font-semibold">Soups</th>
                   <th className="py-2 pl-3 text-right font-semibold">Revenue</th>
                 </tr>
@@ -221,6 +227,7 @@ function History({ data }: { data: AppData }) {
                       </button>
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">{m.days}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{m.orders}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{m.quantity}</td>
                     <td className="py-2 pl-3 text-right font-semibold tabular-nums">{money(m.revenue)}</td>
                   </tr>
@@ -230,6 +237,7 @@ function History({ data }: { data: AppData }) {
                 <tr className="border-t-2 border-cream-300 font-bold">
                   <td className="py-2 pr-3">All time</td>
                   <td className="px-3 py-2 text-right tabular-nums">{overall.days}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{overall.orders}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{overall.totalQuantity}</td>
                   <td className="py-2 pl-3 text-right tabular-nums">{money(overall.totalRevenue)}</td>
                 </tr>
@@ -241,92 +249,38 @@ function History({ data }: { data: AppData }) {
         )}
       </Card>
 
-      {/* View details */}
+      {/* Day detail: every order with its payment method */}
       {viewing && (
         <div className="fixed inset-0 z-40 flex items-end justify-center p-4 sm:items-center">
           <div className="absolute inset-0 bg-broth-900/40" onClick={() => setViewing(null)} aria-hidden />
-          <div role="dialog" aria-modal="true" aria-labelledby="view-title" className="fade-up relative w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="view-title" className="fade-up relative max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
             <div className="flex items-start justify-between gap-2">
-              <h2 id="view-title" className="text-lg font-bold text-broth-900">
-                {formatLongDate(viewing.date)}
-              </h2>
+              <div>
+                <h2 id="view-title" className="text-lg font-bold text-broth-900">
+                  {formatLongDate(viewing)}
+                </h2>
+                {viewingDay && (
+                  <p className="text-sm text-broth-700">
+                    {viewingDay.totalQuantity} soups · {money(viewingDay.totalRevenue)}
+                  </p>
+                )}
+              </div>
               <button type="button" onClick={() => setViewing(null)} aria-label="Close" className="rounded-lg p-1 hover:bg-cream-100">
                 <X className="size-5" />
               </button>
             </div>
-            <table className="mt-3 w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs uppercase text-broth-700">
-                  <th className="py-1 font-semibold">Product</th>
-                  <th className="py-1 text-right font-semibold">Qty</th>
-                  <th className="py-1 text-right font-semibold">Price</th>
-                  <th className="py-1 text-right font-semibold">Revenue</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-cream-200">
-                {viewing.lines.map((l) => (
-                  <tr key={l.productId}>
-                    <td className="py-2">{l.productName}</td>
-                    <td className="py-2 text-right tabular-nums">{l.quantity}</td>
-                    <td className="py-2 text-right tabular-nums">{money(l.price)}</td>
-                    <td className="py-2 text-right tabular-nums">{money(l.revenue)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-cream-300 font-bold">
-                  <td className="py-2">Total</td>
-                  <td className="py-2 text-right tabular-nums">{viewing.totalQuantity}</td>
-                  <td />
-                  <td className="py-2 text-right tabular-nums">{money(viewing.totalRevenue)}</td>
-                </tr>
-              </tfoot>
-            </table>
-            {viewing.lastUpdated && <p className="mt-2 text-xs text-broth-700">Last updated: {viewing.lastUpdated}</p>}
-            <div className="mt-4 flex gap-2">
-              <Link href={`/sales/new?date=${viewing.date}`} className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-soup-500 text-sm font-semibold text-white hover:bg-soup-600">
-                <Pencil className="size-4" aria-hidden /> Edit
-              </Link>
-              <Button variant="secondary" className="flex-1 text-chili-600" onClick={() => setDeleting(viewing)}>
-                <Trash2 className="size-4" aria-hidden /> Delete
-              </Button>
+            <div className="mt-4">
+              <DayOrdersList date={viewing} />
             </div>
+            <Link
+              href={`/sales/new?date=${viewing}`}
+              className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-soup-500 text-sm font-semibold text-white hover:bg-soup-600"
+            >
+              <Plus className="size-4" aria-hidden /> Add an order for this day
+            </Link>
           </div>
         </div>
       )}
-
-      <ConfirmDialog
-        open={!!deleting}
-        title="Delete this day’s sales?"
-        tone="danger"
-        confirmLabel="Delete permanently"
-        loading={pending}
-        onCancel={() => setDeleting(null)}
-        onConfirm={() => void confirmDelete()}
-      >
-        {deleting && (
-          <p>
-            This removes <strong>{formatLongDate(deleting.date)}</strong> ({deleting.totalQuantity} soups, {money(deleting.totalRevenue)}) from your Google Sheet. This
-            cannot be undone from the app.
-          </p>
-        )}
-      </ConfirmDialog>
-    </div>
-  );
-}
-
-function RowActions({ record, onView, onDelete }: { record: SaleRecord; onView: (r: SaleRecord) => void; onDelete: (r: SaleRecord) => void }) {
-  return (
-    <div className="flex items-center justify-end gap-1">
-      <button type="button" onClick={() => onView(record)} className="rounded-lg p-2 text-broth-700 hover:bg-cream-200" aria-label={`View ${record.date}`} title="View">
-        <Eye className="size-4" />
-      </button>
-      <Link href={`/sales/new?date=${record.date}`} className="rounded-lg p-2 text-broth-700 hover:bg-cream-200" aria-label={`Edit ${record.date}`} title="Edit">
-        <Pencil className="size-4" />
-      </Link>
-      <button type="button" onClick={() => onDelete(record)} className="rounded-lg p-2 text-chili-600 hover:bg-red-50" aria-label={`Delete ${record.date}`} title="Delete">
-        <Trash2 className="size-4" />
-      </button>
     </div>
   );
 }

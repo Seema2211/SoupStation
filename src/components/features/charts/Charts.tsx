@@ -17,7 +17,8 @@ import {
   YAxis,
   type TooltipContentProps,
 } from "recharts";
-import { seriesColor } from "@/components/ui/primitives";
+import { PAYMENT_COLORS, seriesColor } from "@/components/ui/primitives";
+import { PAYMENT_LABELS, PAYMENT_METHODS, type PaymentMethod, type PaymentTotals } from "@/lib/types";
 
 const GRID = "#f3e4d2";
 const AXIS_TEXT = { fill: "#5b3a29", fontSize: 11 };
@@ -221,5 +222,35 @@ export function DistributionChart({
         })}
       </ul>
     </div>
+  );
+}
+
+/** Share of revenue by payment method, as labelled bars (identity never colour-only). */
+export function PaymentSplit({ payments, valueFormat }: { payments: Record<PaymentMethod, PaymentTotals>; valueFormat: (n: number) => string }) {
+  const total = PAYMENT_METHODS.reduce((a, m) => a + payments[m].revenue, 0);
+  const rows = PAYMENT_METHODS.filter((m) => m !== "unrecorded" || payments[m].orders > 0);
+  return (
+    <ul className="grid gap-3 sm:grid-cols-2">
+      {rows.map((m) => {
+        const pct = total ? (payments[m].revenue / total) * 100 : 0;
+        return (
+          <li key={m} className="rounded-xl bg-cream-50 p-3">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="flex items-center gap-2 font-medium text-broth-900">
+                <span className="inline-block size-2.5 rounded-full" style={{ background: PAYMENT_COLORS[m] }} aria-hidden />
+                {PAYMENT_LABELS[m]}
+              </span>
+              <span className="font-bold tabular-nums text-broth-900">{pct.toFixed(1)}%</span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-cream-200">
+              <div className="h-full rounded-full" style={{ width: `${pct}%`, background: PAYMENT_COLORS[m] }} />
+            </div>
+            <p className="mt-1 text-xs tabular-nums text-broth-700">
+              {valueFormat(payments[m].revenue)} · {payments[m].orders} order{payments[m].orders === 1 ? "" : "s"}
+            </p>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

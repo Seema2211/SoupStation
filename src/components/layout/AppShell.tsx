@@ -17,7 +17,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { href: "/", label: "Dashboard", short: "Home", icon: LayoutDashboard },
-  { href: "/sales/new", label: "Add Daily Sales", short: "Add", icon: PlusCircle },
+  { href: "/sales/new", label: "Add Order", short: "Add", icon: PlusCircle },
   { href: "/history", label: "Sales History", short: "History", icon: History },
   { href: "/analytics", label: "Analytics", short: "Charts", icon: BarChart3 },
   { href: "/reports", label: "Monthly Reports", short: "Reports", icon: FileText },

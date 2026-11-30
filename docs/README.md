@@ -12,7 +12,7 @@ Prices are editable in **Settings** and new soups can be added later. Changing a
 ## Features
 
 - **Dashboard** — today's soups and revenue, per-product counts, this month's revenue and soups, quick sales entry, daily revenue chart, recent sales, animated steaming-bowl header.
-- **Add Daily Sales** — date (defaults to today) + one big input per soup with −/+ buttons, live `qty × price = revenue` maths, total quantity and total revenue, one **Save Daily Sales** button. Duplicate dates are detected and you are asked before anything is overwritten.
+- **Add Order** — one entry per customer: quantities (big −/+ buttons), **Cash / Online** payment, live total, **Save Order**. Lists the day's orders with cash and online totals. Retry-safe (no duplicate orders).
 - **Sales History** — table (cards on phones) with sort, month filter, exact-date search, view, edit, delete-with-confirmation, filtered/overall totals and a monthly totals table.
 - **Analytics** — daily revenue, daily soups per product, monthly revenue, product share, all-time totals and best seller.
 - **Monthly Report** — sales days, quantities and revenue per product, totals, averages per sales day, best seller, best day, printable.
@@ -28,7 +28,7 @@ Prices are editable in **Settings** and new soups can be added later. Changing a
 | Charts | Recharts 3 |
 | Storage | Google Sheets API v4 (`@googleapis/sheets`) via a Google service account |
 | Validation | Shared TypeScript validators + zod (same rules in browser and server) |
-| Tests | Vitest (45 automated tests) |
+| Tests | Vitest (51 automated tests) |
 | Hosting | Vercel (free Hobby plan is enough) |
 
 ## Run locally

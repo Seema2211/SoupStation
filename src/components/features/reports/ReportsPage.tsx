@@ -1,6 +1,6 @@
 "use client";
 
-import { Award, CalendarCheck, FileText, IndianRupee, Printer, Soup, TrendingUp } from "lucide-react";
+import { Award, Banknote, CalendarCheck, FileText, IndianRupee, Printer, ReceiptText, Smartphone, Soup, TrendingUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DataGate } from "@/components/features/DataGate";
 import { colorIndexOf, MonthSelect, monthOptions, productsForDisplay } from "@/components/features/shared";
@@ -55,6 +55,9 @@ function Report({ data }: { data: AppData }) {
               icon={Award}
               accent="teal"
             />
+            <StatCard label="Orders" value={s.orders} hint={`avg ${money(s.averageOrderValue)} per order`} icon={ReceiptText} accent="broth" />
+            <StatCard label="Cash Revenue" value={money(s.payments.cash.revenue)} hint={`${s.payments.cash.orders} cash orders`} icon={Banknote} accent="teal" />
+            <StatCard label="Online Revenue" value={money(s.payments.online.revenue)} hint={`${s.payments.online.orders} online orders`} icon={Smartphone} accent="soup" />
             <StatCard label="Avg Daily Revenue" value={money(s.averageDailyRevenue)} hint="per sales day" icon={TrendingUp} accent="broth" />
             <StatCard label="Avg Daily Quantity" value={s.averageDailyQuantity} hint="soups per sales day" icon={TrendingUp} accent="broth" />
             {bestDay && (
@@ -100,10 +103,16 @@ function Report({ data }: { data: AppData }) {
             </div>
           </Card>
 
+          {s.payments.unrecorded.revenue > 0 && (
+            <p className="px-1 text-xs text-broth-700">
+              {money(s.payments.unrecorded.revenue)} this month was entered before payment tracking (not counted as cash or online).
+            </p>
+          )}
+
           <Card>
             <CardTitle icon={CalendarCheck}>Daily Records</CardTitle>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[480px] text-sm">
+              <table className="w-full min-w-[640px] text-sm">
                 <thead>
                   <tr className="border-b border-cream-200 text-left text-xs uppercase tracking-wide text-broth-700">
                     <th className="py-2 pr-3 font-semibold">Date</th>
@@ -113,6 +122,9 @@ function Report({ data }: { data: AppData }) {
                       </th>
                     ))}
                     <th className="px-3 py-2 text-right font-semibold">Qty</th>
+                    <th className="px-3 py-2 text-right font-semibold">Orders</th>
+                    <th className="px-3 py-2 text-right font-semibold">Cash</th>
+                    <th className="px-3 py-2 text-right font-semibold">Online</th>
                     <th className="py-2 pl-3 text-right font-semibold">Revenue</th>
                   </tr>
                 </thead>
@@ -126,6 +138,9 @@ function Report({ data }: { data: AppData }) {
                         </td>
                       ))}
                       <td className="px-3 py-2 text-right tabular-nums">{r.totalQuantity}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{r.orderCount}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.payments.cash.revenue)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.payments.online.revenue)}</td>
                       <td className="py-2 pl-3 text-right font-semibold tabular-nums">{money(r.totalRevenue)}</td>
                     </tr>
                   ))}

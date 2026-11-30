@@ -1,18 +1,18 @@
 "use client";
 
-import { CalendarRange, IndianRupee, Plus, Soup, TrendingUp, UtensilsCrossed, Wallet, History as HistoryIcon, PlusCircle } from "lucide-react";
+import { CalendarRange, IndianRupee, Plus, ReceiptText, Soup, TrendingUp, UtensilsCrossed, Wallet, PlusCircle } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
 import { ColumnChart } from "@/components/features/charts/Charts";
 import { DataGate } from "@/components/features/DataGate";
-import { SalesForm } from "@/components/features/sales/SalesForm";
-import { colorIndexOf } from "@/components/features/shared";
+import { DayOrdersList } from "@/components/features/sales/DayOrdersList";
+import { OrderForm } from "@/components/features/sales/OrderForm";
 import type { AppData } from "@/components/providers/DataProvider";
 import { useAppData } from "@/components/providers/DataProvider";
-import { Card, CardTitle, EmptyState, SeriesDot, StatCard } from "@/components/ui/primitives";
+import { Card, CardTitle, EmptyState, StatCard } from "@/components/ui/primitives";
 import { SoupBowl } from "@/components/ui/SoupBowl";
 import { filterByMonth, quantityOf, summarize } from "@/lib/calc";
-import { daysInMonth, formatDayMonth, formatLongDate, formatMonth, formatShortDate, monthKeyOf } from "@/lib/dates";
+import { daysInMonth, formatLongDate, formatMonth, formatShortDate, monthKeyOf } from "@/lib/dates";
 
 function greeting(timezone: string): string {
   let hour = 12;
@@ -56,17 +56,17 @@ function Dashboard({ data }: { data: AppData }) {
           <p className="mt-2 text-sm text-soup-50 sm:text-base">
             {todayRecord ? (
               <>
-                Today at {settings.businessName}: <strong>{todayRecord.totalQuantity} soups</strong> sold for <strong>{money(todayRecord.totalRevenue)}</strong>.
+                Today at {settings.businessName}: <strong>{todayRecord.orderCount} orders</strong>, <strong>{todayRecord.totalQuantity} soups</strong>, <strong>{money(todayRecord.totalRevenue)}</strong>.
               </>
             ) : (
-              <>No sales recorded for today yet. Add today’s numbers when you close.</>
+              <>No orders recorded today yet. Add each order as it comes in.</>
             )}
           </p>
           <Link
             href="/sales/new"
             className="mt-4 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-soup-700 shadow-sm transition hover:bg-cream-100"
           >
-            <PlusCircle className="size-4" aria-hidden /> {todayRecord ? "Edit today’s sales" : "Add today’s sales"}
+            <PlusCircle className="size-4" aria-hidden /> Add an order
           </Link>
         </div>
         <div className="absolute -right-2 bottom-0 rounded-full bg-cream-100/95 p-3 sm:right-6 sm:top-1/2 sm:-translate-y-1/2 sm:p-4">
@@ -76,26 +76,38 @@ function Dashboard({ data }: { data: AppData }) {
 
       {/* Summary cards */}
       <section aria-label="Sales summary" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <StatCard label="Today’s Total Sales" value={`${todayRecord?.totalQuantity ?? 0}`} hint="soups sold today" icon={Soup} />
-        <StatCard label="Today’s Revenue" value={money(todayRecord?.totalRevenue ?? 0)} hint={formatShortDate(today)} icon={IndianRupee} accent="chili" />
+        <StatCard label="Today’s Total Sales" value={`${todayRecord?.totalQuantity ?? 0}`} hint={`soups · ${todayRecord?.orderCount ?? 0} orders`} icon={Soup} />
+        <StatCard
+          label="Today’s Revenue"
+          value={money(todayRecord?.totalRevenue ?? 0)}
+          hint={`Cash ${money(todayRecord?.payments.cash.revenue ?? 0)} · Online ${money(todayRecord?.payments.online.revenue ?? 0)}`}
+          icon={IndianRupee}
+          accent="chili"
+        />
         {headline.map((p, i) => (
           <StatCard
             key={p.id}
             label={`${p.name} Sold`}
             value={quantityOf(todayRecord, p.id)}
-            hint={`today · ${money(todayRecord?.lines.find((l) => l.productId === p.id)?.price ?? p.price)} each`}
+            hint={`today · ${money(p.price)} each`}
             icon={UtensilsCrossed}
             accent={i === 0 ? "soup" : "teal"}
           />
         ))}
-        <StatCard label="Revenue This Month" value={money(monthSummary.totalRevenue)} hint={formatMonth(month)} icon={Wallet} accent="broth" />
+        <StatCard
+          label="Revenue This Month"
+          value={money(monthSummary.totalRevenue)}
+          hint={`Cash ${money(monthSummary.payments.cash.revenue)} · Online ${money(monthSummary.payments.online.revenue)}`}
+          icon={Wallet}
+          accent="broth"
+        />
         <StatCard label="Soups Sold This Month" value={monthSummary.totalQuantity} hint={`${monthSummary.days} sales day${monthSummary.days === 1 ? "" : "s"}`} icon={CalendarRange} accent="broth" />
       </section>
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
-          <CardTitle icon={Plus}>Quick Sales Entry</CardTitle>
-          <SalesForm compact />
+          <CardTitle icon={Plus}>Quick Order Entry</CardTitle>
+          <OrderForm compact />
         </Card>
 
         <div className="space-y-6 lg:col-span-3">
@@ -123,40 +135,10 @@ function Dashboard({ data }: { data: AppData }) {
           </Card>
 
           <Card>
-            <CardTitle icon={HistoryIcon} action={<Link href="/history" className="text-sm font-semibold text-soup-600 hover:underline">View all</Link>}>
-              Recent Sales
+            <CardTitle icon={ReceiptText} action={<Link href="/history" className="text-sm font-semibold text-soup-600 hover:underline">History</Link>}>
+              Today’s Orders
             </CardTitle>
-            {records.length ? (
-              <ul className="divide-y divide-cream-200">
-                {records.slice(0, 5).map((r) => (
-                  <li key={r.date}>
-                    <Link href={`/sales/new?date=${r.date}`} className="flex items-center justify-between gap-3 py-3 hover:bg-cream-50">
-                      <div>
-                        <p className="font-semibold text-broth-900">{formatDayMonth(r.date)}</p>
-                        <p className="flex flex-wrap gap-x-3 text-xs text-broth-700">
-                          {r.lines
-                            .filter((l) => l.quantity > 0)
-                            .map((l) => (
-                              <span key={l.productId} className="flex items-center gap-1">
-                                <SeriesDot index={colorIndexOf(products, l.productId)} />
-                                {l.productName}: {l.quantity}
-                              </span>
-                            ))}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-bold tabular-nums text-broth-900">{money(r.totalRevenue)}</p>
-                        <p className="text-xs text-broth-700">{r.totalQuantity} soups</p>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState icon={Soup} title="No sales recorded yet">
-                Use Quick Sales Entry to record your first day.
-              </EmptyState>
-            )}
+            <DayOrdersList date={today} limit={8} />
           </Card>
         </div>
       </div>

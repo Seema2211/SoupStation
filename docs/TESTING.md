@@ -59,3 +59,19 @@ Run them yourself: `npm run check` and `npm run build`.
 - Deployment on Vercel (requires your approval and account).
 
 Use the checklist in VERCEL_DEPLOYMENT.md §6 after deploying.
+
+## Per-order payment tracking (added 30 Nov 2026)
+
+| Scenario | Expected | Actual | Status |
+|---|---|---|---|
+| Save order without choosing Cash/Online | Blocked with message | Form + API (400): "Choose how the order was paid: Cash or Online" | ✅ |
+| Several orders in one day | Day = sum; cash/online split | 3 orders → 7 soups ₹300, cash ₹215, online ₹85; DailySales row matches | ✅ |
+| Same order id sent twice / concurrently | One order | Second returns existing (200), never a duplicate | ✅ |
+| Edit order (qty, payment, date) | Row updated in place; both days' summaries fixed | ✅ incl. original price kept | ✅ |
+| Delete last order of a day | Summary row removed | ✅ | ✅ |
+| Migration of existing daily rows | One "Not recorded" order per day, prices kept, runs once | ✅ | ✅ |
+| Summary-row write fails | Order still saved | ✅ | ✅ |
+| Browser: add Cash + Online orders on phone, list + totals, edit page | Works, no console errors, no horizontal scroll | ✅ | ✅ |
+| Dev server reload loop | Page loads once | Fixed: Tailwind now scans only `src/` (it was watching `.next/` dev logs) | ✅ |
+
+Automated tests: **51 / 51** passing.

@@ -1,4 +1,5 @@
-@import "tailwindcss";
+/* Scan only src/ for class names (not .next/ dev logs — scanning those caused endless dev reloads). */
+@import "tailwindcss" source("../");
 
 /* SoupStation warm theme. Light-only by design: the app is a bright, warm daily-use tool. */
 @theme {

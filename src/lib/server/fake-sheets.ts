@@ -97,6 +97,19 @@ export class FakeSheetsClient implements SheetsClient {
     });
   }
 
+  writeRows(title: string, startRow: number, rows: Cell[][]) {
+    return this.run("writeRows", () => {
+      const g = this.grid(title);
+      rows.forEach((values, k) => {
+        const n = startRow + k;
+        while (g.length < n) g.push([]);
+        const row = [...g[n - 1]];
+        values.forEach((v, i) => (row[i] = v));
+        g[n - 1] = row;
+      });
+    });
+  }
+
   writeRow(title: string, rowNumber: number, values: Cell[]) {
     return this.run("writeRow", () => {
       const g = this.grid(title);

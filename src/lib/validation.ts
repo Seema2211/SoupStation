@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isValidIsoDate } from "./dates";
-import type { Product, SaleInput } from "./types";
+import type { OrderInput, Product } from "./types";
 
 export const MAX_DAILY_QUANTITY = 10000;
 
@@ -26,23 +26,29 @@ export function parseQuantity(raw: unknown): QuantityResult {
   return { ok: true, value };
 }
 
+export const ORDER_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+
 export interface ValidationResult {
   ok: boolean;
-  value?: SaleInput;
-  /** field -> message. Field is "date", a productId, or "form". */
+  value?: OrderInput;
+  /** field -> message. Field is "date", "payment", a productId, or "form". */
   errors: Record<string, string>;
 }
 
 /**
- * Validate a sale submission against the known products.
+ * Validate an order against the known products.
  * Shared by the browser form AND the API — the server never trusts the client.
  */
-export function validateSaleInput(body: unknown, products: Pick<Product, "id" | "name">[]): ValidationResult {
+export function validateOrderInput(body: unknown, products: Pick<Product, "id" | "name">[]): ValidationResult {
   const errors: Record<string, string> = {};
-  const obj = (body && typeof body === "object" ? body : {}) as { date?: unknown; quantities?: unknown };
+  const obj = (body && typeof body === "object" ? body : {}) as { id?: unknown; date?: unknown; quantities?: unknown; payment?: unknown };
 
   const date = typeof obj.date === "string" ? obj.date.trim() : obj.date;
-  if (!isValidIsoDate(date)) errors.date = "Please choose a valid sales date";
+  if (!isValidIsoDate(date)) errors.date = "Please choose a valid date";
+
+  if (obj.payment !== "cash" && obj.payment !== "online") errors.payment = "Choose how the order was paid: Cash or Online";
+
+  if (obj.id !== undefined && (typeof obj.id !== "string" || !ORDER_ID_RE.test(obj.id))) errors.form = "Invalid order id";
 
   const rawQty = (obj.quantities && typeof obj.quantities === "object" ? obj.quantities : {}) as Record<string, unknown>;
   const known = new Set(products.map((p) => p.id));
@@ -56,12 +62,16 @@ export function validateSaleInput(body: unknown, products: Pick<Product, "id" | 
     else errors[p.id] = `${p.name} quantity ${r.message}`;
   }
 
-  if (Object.keys(errors).length === 0 && Object.values(quantities).every((q) => q === 0)) {
+  if (!Object.keys(errors).some((k) => k !== "payment") && Object.values(quantities).every((q) => q === 0)) {
     errors.form = "Enter a quantity greater than zero for at least one product";
   }
 
   if (Object.keys(errors).length) return { ok: false, errors };
-  return { ok: true, errors, value: { date: date as string, quantities } };
+  return {
+    ok: true,
+    errors,
+    value: { ...(typeof obj.id === "string" ? { id: obj.id } : {}), date: date as string, quantities, payment: obj.payment as "cash" | "online" },
+  };
 }
 
 const priceSchema = z

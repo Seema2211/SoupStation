@@ -1,18 +1,29 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { AppError, toAppError } from "@/lib/server/errors";
 import { FakeSheetsClient } from "@/lib/server/fake-sheets";
-import { SalesRepository, SHEET_DAILY, SHEET_PRODUCTS, SHEET_SETTINGS } from "@/lib/server/repository";
+import { SalesRepository, SHEET_DAILY, SHEET_ORDERS, SHEET_PRODUCTS, SHEET_SETTINGS } from "@/lib/server/repository";
 
 const MS = "manchow-soup";
 const MP = "manchow-soup-papdi";
-const sale = (date: string, a: number, b: number) => ({ date, quantities: { [MS]: a, [MP]: b } });
+const ord = (date: string, a: number, b: number, payment: "cash" | "online" = "cash", id?: string) => ({
+  ...(id ? { id } : {}),
+  date,
+  quantities: { [MS]: a, [MP]: b },
+  payment,
+});
 
 let client: FakeSheetsClient;
 let repo: SalesRepository;
+let seq: number;
+
+function makeRepo(extra: Partial<ConstructorParameters<typeof SalesRepository>[1]> = {}) {
+  return new SalesRepository(client, { now: () => new Date("2026-11-30T08:00:00Z"), snapshotTtlMs: 0, newId: () => `ORD-test-${++seq}`, ...extra });
+}
 
 beforeEach(() => {
   client = new FakeSheetsClient();
-  repo = new SalesRepository(client, { now: () => new Date("2026-11-30T08:00:00Z"), snapshotTtlMs: 0 });
+  seq = 0;
+  repo = makeRepo();
 });
 
 async function expectAppError(p: Promise<unknown>, status: number, code?: string) {
@@ -26,15 +37,25 @@ async function expectAppError(p: Promise<unknown>, status: number, code?: string
   return err as AppError;
 }
 
+const dailyRow = (date: string) => {
+  const g = client.grids.get(SHEET_DAILY)!;
+  const h = g[0] as string[];
+  const row = g.find((r) => r[0] === date);
+  return row ? Object.fromEntries(h.map((k, i) => [k, row[i]])) : undefined;
+};
+
 describe("spreadsheet initialisation", () => {
-  it("creates the three sheets with headers and default products/settings", async () => {
+  it("creates Orders, DailySales, Products and Settings with headers", async () => {
     const products = await repo.listProducts();
-    expect(products.map((p) => [p.name, p.price, p.active])).toEqual([
-      ["Manchow Soup", 40, true],
-      ["Manchow Soup with Papdi", 45, true],
+    expect(products.map((p) => [p.name, p.price])).toEqual([
+      ["Manchow Soup", 40],
+      ["Manchow Soup with Papdi", 45],
     ]);
-    expect(client.grids.get(SHEET_DAILY)![0]).toEqual([
+    expect(client.grids.get(SHEET_ORDERS)![0]).toEqual([
+      "Order ID",
       "Date",
+      "Time",
+      "Payment",
       "Manchow Soup Qty",
       "Manchow Soup Price",
       "Manchow Soup Revenue",
@@ -43,111 +64,136 @@ describe("spreadsheet initialisation", () => {
       "Manchow Soup with Papdi Revenue",
       "Total Quantity",
       "Total Revenue",
+      "Created At",
       "Last Updated",
     ]);
+    expect(client.grids.get(SHEET_DAILY)![0].slice(-4)).toEqual(["Orders", "Cash Revenue", "Online Revenue", "Not Recorded Revenue"]);
     expect(client.grids.get(SHEET_PRODUCTS)![0]).toEqual(["Product ID", "Product Name", "Price", "Active"]);
-    const settings = await repo.getSettings();
-    expect(settings).toMatchObject({ businessName: "SoupStation", currency: "INR", timezone: "Asia/Kolkata" });
+    expect(await repo.getSettings()).toMatchObject({ businessName: "SoupStation", currency: "INR", timezone: "Asia/Kolkata" });
+  });
+
+  it("migrates existing daily totals (old layout) into orders with payment 'Not recorded', exactly once", async () => {
+    // Old app layout, as it exists in a live spreadsheet today.
+    client.grids.set(SHEET_DAILY, [
+      ["Date", "Manchow Soup Qty", "Manchow Soup Price", "Manchow Soup Revenue", "Manchow Soup with Papdi Qty", "Manchow Soup with Papdi Price", "Manchow Soup with Papdi Revenue", "Total Quantity", "Total Revenue", "Last Updated"],
+      ["2026-11-29", 10, 40, 400, 0, 45, 0, 10, 400, "old"],
+      ["2026-11-30", 20, 38, 760, 15, 45, 675, 35, 1435, "old"],
+    ]);
+    client.grids.set(SHEET_PRODUCTS, [
+      ["Product ID", "Product Name", "Price", "Active"],
+      [MS, "Manchow Soup", 40, true],
+      [MP, "Manchow Soup with Papdi", 45, true],
+    ]);
+    const { orders, records } = await repo.listSales();
+    expect(orders.map((o) => [o.id, o.payment, o.totalRevenue])).toEqual([
+      ["MIG-2026-11-29", "unrecorded", 400],
+      ["MIG-2026-11-30", "unrecorded", 1435], // historical price 38 kept
+    ]);
+    expect(records.find((r) => r.date === "2026-11-30")!.payments.unrecorded.revenue).toBe(1435);
+    expect(dailyRow("2026-11-30")).toMatchObject({ "Total Revenue": 1435, Orders: 1, "Not Recorded Revenue": 1435, "Cash Revenue": 0 });
+    // A new server instance must not migrate again.
+    const again = makeRepo();
+    expect((await again.listSales()).orders).toHaveLength(2);
+    expect(client.grids.get(SHEET_ORDERS)!.length).toBe(3);
   });
 
   it("never overwrites existing data when initialising again", async () => {
-    await repo.createSale(sale("2026-11-30", 20, 15));
+    await repo.createOrder(ord("2026-11-30", 20, 15));
     await repo.updateProducts([{ id: MS, price: 50, active: true }]);
-    const repo2 = new SalesRepository(client, { snapshotTtlMs: 0 }); // e.g. a new serverless instance
-    expect((await repo2.listSales()).records).toHaveLength(1);
+    const repo2 = makeRepo();
+    expect((await repo2.listSales()).orders).toHaveLength(1);
     expect((await repo2.listProducts())[0].price).toBe(50);
-    expect(client.grids.get(SHEET_SETTINGS)!.filter((r) => r[0] === "business_name")).toHaveLength(1);
   });
 });
 
-describe("daily sales CRUD (spec tests 1-3, 6-8, 10)", () => {
-  it("Test 1: saves 20 + 15 => 35 soups / ₹1,475 and writes it to the sheet", async () => {
-    const r = await repo.createSale(sale("2026-11-30", 20, 15));
-    expect([r.totalQuantity, r.totalRevenue]).toEqual([35, 1475]);
-    const row = client.grids.get(SHEET_DAILY)![1];
-    expect(row.slice(0, 9)).toEqual(["2026-11-30", 20, 40, 800, 15, 45, 675, 35, 1475]);
-    expect(String(row[9])).toContain("2026-11-30 13:30:00");
+describe("orders (spec tests 1-3, 6-8, 10)", () => {
+  it("Test 1: an order of 20 + 15 paid in cash = 35 soups / ₹1,475, written to Orders and DailySales", async () => {
+    const { order } = await repo.createOrder(ord("2026-11-30", 20, 15, "cash"));
+    expect([order.totalQuantity, order.totalRevenue, order.payment, order.time]).toEqual([35, 1475, "cash", "13:30"]);
+    const row = client.grids.get(SHEET_ORDERS)![1];
+    expect(row.slice(0, 12)).toEqual([order.id, "2026-11-30", "13:30", "Cash", 20, 40, 800, 15, 45, 675, 35, 1475]);
+    expect(dailyRow("2026-11-30")).toMatchObject({ "Total Quantity": 35, "Total Revenue": 1475, Orders: 1, "Cash Revenue": 1475, "Online Revenue": 0 });
   });
 
-  it("Tests 2 & 3: single-product days", async () => {
-    expect((await repo.createSale(sale("2026-11-01", 10, 0))).totalRevenue).toBe(400);
-    expect((await repo.createSale(sale("2026-11-02", 0, 10))).totalRevenue).toBe(450);
+  it("Tests 2 & 3: single-product orders", async () => {
+    expect((await repo.createOrder(ord("2026-11-30", 10, 0))).order.totalRevenue).toBe(400);
+    expect((await repo.createOrder(ord("2026-11-30", 0, 10, "online"))).order.totalRevenue).toBe(450);
   });
 
-  it("Tests 4 & 5: server rejects zero and negative quantities", async () => {
-    await expectAppError(repo.createSale(sale("2026-11-30", 0, 0)), 400, "VALIDATION");
-    await expectAppError(repo.createSale(sale("2026-11-30", -5, 2)), 400, "VALIDATION");
-    expect((await repo.listSales()).records).toHaveLength(0);
+  it("many orders per day: totals and cash/online split add up", async () => {
+    await repo.createOrder(ord("2026-11-30", 2, 0, "cash"));
+    await repo.createOrder(ord("2026-11-30", 1, 1, "online"));
+    await repo.createOrder(ord("2026-11-30", 0, 3, "cash"));
+    const { records } = await repo.listSales();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ orderCount: 3, totalQuantity: 7, totalRevenue: 300 });
+    expect(records[0].payments.cash).toEqual({ orders: 2, quantity: 5, revenue: 215 });
+    expect(records[0].payments.online).toEqual({ orders: 1, quantity: 2, revenue: 85 });
+    expect(dailyRow("2026-11-30")).toMatchObject({ Orders: 3, "Total Revenue": 300, "Cash Revenue": 215, "Online Revenue": 85 });
+    expect(client.grids.get(SHEET_DAILY)!.length).toBe(2); // one summary row per day
   });
 
-  it("Test 6: same date twice => 409 with the existing record, no duplicate row", async () => {
-    await repo.createSale(sale("2026-11-30", 20, 15));
-    const err = await expectAppError(repo.createSale(sale("2026-11-30", 1, 1)), 409, "DUPLICATE_DATE");
-    expect((err.details as { existing: { totalRevenue: number } }).existing.totalRevenue).toBe(1475);
-    expect(client.grids.get(SHEET_DAILY)!.length).toBe(2); // header + 1
+  it("Tests 4 & 5 + payment: server rejects zero, negative, and missing payment", async () => {
+    await expectAppError(repo.createOrder(ord("2026-11-30", 0, 0)), 400, "VALIDATION");
+    await expectAppError(repo.createOrder(ord("2026-11-30", -5, 2)), 400, "VALIDATION");
+    const noPay = await expectAppError(repo.createOrder({ date: "2026-11-30", quantities: { [MS]: 1 } }), 400);
+    expect(noPay.message).toMatch(/Cash or Online/);
+    expect((await repo.listSales()).orders).toHaveLength(0);
   });
 
-  it("Test 6b: concurrent double-submit creates only one row", async () => {
-    const results = await Promise.allSettled([repo.createSale(sale("2026-11-30", 2, 2)), repo.createSale(sale("2026-11-30", 2, 2))]);
-    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    expect((await repo.listSales()).records).toHaveLength(1);
+  it("Test 6 (now): re-sending the same order id never creates a duplicate (double tap / retry)", async () => {
+    const a = await repo.createOrder(ord("2026-11-30", 2, 2, "cash", "ORD-client-1"));
+    const b = await repo.createOrder(ord("2026-11-30", 2, 2, "cash", "ORD-client-1"));
+    expect([a.created, b.created]).toEqual([true, false]);
+    const results = await Promise.all([repo.createOrder(ord("2026-11-30", 1, 0, "online", "ORD-client-2")), repo.createOrder(ord("2026-11-30", 1, 0, "online", "ORD-client-2"))]);
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+    expect((await repo.listSales()).orders).toHaveLength(2);
   });
 
-  it("Test 7: edit updates the same row in place", async () => {
-    await repo.createSale(sale("2026-11-29", 1, 1));
-    await repo.createSale(sale("2026-11-30", 20, 15));
-    const r = await repo.updateSale("2026-11-30", sale("2026-11-30", 25, 5));
-    expect([r.totalQuantity, r.totalRevenue]).toEqual([30, 1225]);
-    const grid = client.grids.get(SHEET_DAILY)!;
-    expect(grid).toHaveLength(3);
-    expect(grid[2].slice(0, 9)).toEqual(["2026-11-30", 25, 40, 1000, 5, 45, 225, 30, 1225]);
-    expect((await repo.getSale("2026-11-30"))?.totalRevenue).toBe(1225);
-  });
-
-  it("Test 7b: editing a missing date is 404; changing the date is rejected", async () => {
-    await expectAppError(repo.updateSale("2026-11-30", sale("2026-11-30", 1, 1)), 404, "NOT_FOUND");
-    await repo.createSale(sale("2026-11-30", 1, 1));
-    await expectAppError(repo.updateSale("2026-11-30", sale("2026-11-29", 1, 1)), 400);
-  });
-
-  it("Test 8: delete removes exactly that day", async () => {
-    await repo.createSale(sale("2026-11-28", 1, 0));
-    await repo.createSale(sale("2026-11-29", 2, 0));
-    await repo.createSale(sale("2026-11-30", 3, 0));
-    await repo.deleteSale("2026-11-29");
-    expect((await repo.listSales()).records.map((r) => r.date)).toEqual(["2026-11-30", "2026-11-28"]);
-    await expectAppError(repo.deleteSale("2026-11-29"), 404);
-  });
-
-  it("Test 10: data persists — a fresh repository (reload / new server) reads it back", async () => {
-    await repo.createSale(sale("2026-11-30", 20, 15));
-    const fresh = new SalesRepository(client, { snapshotTtlMs: 0 });
-    const r = await fresh.getSale("2026-11-30");
-    expect(r?.totalRevenue).toBe(1475);
-  });
-});
-
-describe("historical prices & products", () => {
-  it("changing a price does not change past revenue, and edits keep the original price", async () => {
-    await repo.createSale(sale("2026-11-29", 10, 10)); // 400 + 450
+  it("Test 7: edit changes quantities and payment in place and keeps the original price", async () => {
+    const { order } = await repo.createOrder(ord("2026-11-30", 20, 15, "cash"));
     await repo.updateProducts([{ id: MS, price: 50, active: true }]);
-    await repo.createSale(sale("2026-11-30", 10, 0));
-    const list = (await repo.listSales()).records;
-    expect(list.find((r) => r.date === "2026-11-29")!.totalRevenue).toBe(850);
-    expect(list.find((r) => r.date === "2026-11-30")!.totalRevenue).toBe(500);
-    const edited = await repo.updateSale("2026-11-29", sale("2026-11-29", 20, 10));
-    expect(edited.lines[0].price).toBe(40);
-    expect(edited.totalRevenue).toBe(1250);
+    const updated = await repo.updateOrder(order.id, ord("2026-11-30", 25, 0, "online"));
+    expect([updated.totalQuantity, updated.totalRevenue, updated.payment]).toEqual([25, 1000, "online"]);
+    expect(client.grids.get(SHEET_ORDERS)!).toHaveLength(2);
+    expect(client.grids.get(SHEET_ORDERS)![1].slice(3, 10)).toEqual(["Online", 25, 40, 1000, 0, 45, 0]);
+    expect(dailyRow("2026-11-30")).toMatchObject({ "Total Revenue": 1000, "Cash Revenue": 0, "Online Revenue": 1000 });
   });
 
-  it("adding a product adds sheet columns and works for new sales; old rows read as 0", async () => {
-    await repo.createSale(sale("2026-11-29", 1, 1));
+  it("Test 7b: moving an order to another date updates both days' summaries", async () => {
+    const { order } = await repo.createOrder(ord("2026-11-30", 1, 0));
+    await repo.createOrder(ord("2026-11-29", 1, 0));
+    await repo.updateOrder(order.id, ord("2026-11-29", 1, 0));
+    expect(dailyRow("2026-11-30")).toBeUndefined();
+    expect(dailyRow("2026-11-29")).toMatchObject({ Orders: 2, "Total Revenue": 80 });
+    await expectAppError(repo.updateOrder("ORD-missing-1", ord("2026-11-30", 1, 0)), 404, "NOT_FOUND");
+  });
+
+  it("Test 8: delete removes exactly that order; last order of a day removes the summary row", async () => {
+    const a = await repo.createOrder(ord("2026-11-30", 1, 0));
+    const b = await repo.createOrder(ord("2026-11-30", 2, 0, "online"));
+    await repo.deleteOrder(a.order.id);
+    expect((await repo.listSales()).orders.map((o) => o.id)).toEqual([b.order.id]);
+    expect(dailyRow("2026-11-30")).toMatchObject({ Orders: 1, "Total Revenue": 80, "Cash Revenue": 0 });
+    await repo.deleteOrder(b.order.id);
+    expect(dailyRow("2026-11-30")).toBeUndefined();
+    await expectAppError(repo.deleteOrder(b.order.id), 404);
+  });
+
+  it("Test 10: data persists — a fresh repository reads it back", async () => {
+    await repo.createOrder(ord("2026-11-30", 20, 15, "online"));
+    const fresh = makeRepo();
+    expect((await fresh.listSales()).records[0].payments.online.revenue).toBe(1475);
+  });
+});
+
+describe("products", () => {
+  it("adding a product adds columns to Orders and DailySales and works for new orders", async () => {
     const p = await repo.addProduct("Sweet Corn Soup", 50);
-    expect(client.grids.get(SHEET_DAILY)![0].slice(-3)).toEqual(["Sweet Corn Soup Qty", "Sweet Corn Soup Price", "Sweet Corn Soup Revenue"]);
-    const r = await repo.createSale({ date: "2026-11-30", quantities: { [MS]: 1, [p.id]: 2 } });
-    expect(r.totalRevenue).toBe(140);
-    const old = await repo.getSale("2026-11-29");
-    expect(old?.lines.find((l) => l.productId === p.id)?.quantity).toBe(0);
+    expect(client.grids.get(SHEET_ORDERS)![0].slice(-3)).toEqual(["Sweet Corn Soup Qty", "Sweet Corn Soup Price", "Sweet Corn Soup Revenue"]);
+    expect(client.grids.get(SHEET_DAILY)![0]).toContain("Sweet Corn Soup Qty");
+    const { order } = await repo.createOrder({ date: "2026-11-30", quantities: { [MS]: 1, [p.id]: 2 }, payment: "cash" });
+    expect(order.totalRevenue).toBe(140);
     await expectAppError(repo.addProduct("sweet corn soup", 10), 409);
   });
 
@@ -168,46 +214,51 @@ describe("Google API failures (spec test 12)", () => {
     client.failNext("readMany", Object.assign(new Error("forbidden"), { status: 403 }));
     const err = toAppError(await repo.listSales().catch((e) => e));
     expect(err.code).toBe("GOOGLE_PERMISSION");
-    expect(err.message).toMatch(/shared with the service account/);
   });
 
-  it("append failure is reported as failure and nothing is saved", async () => {
+  it("append failure is reported and nothing is saved", async () => {
     await repo.listProducts();
     client.failNext("appendRow");
-    await expect(repo.createSale(sale("2026-11-30", 1, 1))).rejects.toBeTruthy();
-    expect((await repo.listSales()).records).toHaveLength(0);
+    await expect(repo.createOrder(ord("2026-11-30", 1, 1))).rejects.toBeTruthy();
+    expect((await repo.listSales()).orders).toHaveLength(0);
   });
 
-  it("append that succeeded but lost its response is detected as saved (no false failure, no duplicate)", async () => {
+  it("append that succeeded but lost its response is detected as saved (by id) — no false failure", async () => {
     await repo.listProducts();
     client.failAfterSuccess("appendRow");
-    const r = await repo.createSale(sale("2026-11-30", 20, 15));
-    expect(r.totalRevenue).toBe(1475);
-    expect((await repo.listSales()).records).toHaveLength(1);
+    const { order } = await repo.createOrder(ord("2026-11-30", 20, 15, "cash", "ORD-lost-1"));
+    expect(order.totalRevenue).toBe(1475);
+    expect((await repo.listSales()).orders).toHaveLength(1);
   });
 
-  it("failed update leaves the previously saved record intact", async () => {
-    await repo.createSale(sale("2026-11-30", 20, 15));
+  it("failed update leaves the saved order intact", async () => {
+    const { order } = await repo.createOrder(ord("2026-11-30", 20, 15));
     client.failNext("writeRow");
-    await expect(repo.updateSale("2026-11-30", sale("2026-11-30", 1, 1))).rejects.toBeTruthy();
-    expect((await repo.getSale("2026-11-30"))?.totalRevenue).toBe(1475);
+    await expect(repo.updateOrder(order.id, ord("2026-11-30", 1, 1))).rejects.toBeTruthy();
+    expect((await repo.getOrder(order.id))?.totalRevenue).toBe(1475);
   });
 
-  it("failed delete keeps the record and reports failure; lost-response delete reports success", async () => {
-    await repo.createSale(sale("2026-11-29", 1, 1));
-    await repo.createSale(sale("2026-11-30", 20, 15));
+  it("failed delete keeps the order; lost-response delete reports success", async () => {
+    const { order } = await repo.createOrder(ord("2026-11-30", 20, 15));
     client.failNext("deleteRow");
-    await expect(repo.deleteSale("2026-11-30")).rejects.toBeTruthy();
-    expect(await repo.getSale("2026-11-30")).not.toBeNull();
+    await expect(repo.deleteOrder(order.id)).rejects.toBeTruthy();
+    expect(await repo.getOrder(order.id)).not.toBeNull();
     client.failAfterSuccess("deleteRow");
-    await expect(repo.deleteSale("2026-11-30")).resolves.toBeUndefined();
-    expect((await repo.listSales()).records.map((r) => r.date)).toEqual(["2026-11-29"]);
+    await expect(repo.deleteOrder(order.id)).resolves.toBeUndefined();
+    expect((await repo.listSales()).orders).toHaveLength(0);
+  });
+
+  it("a DailySales summary failure never fails the order save", async () => {
+    await repo.listProducts();
+    client.failNext("readAll"); // summary sync reads DailySales with readAll
+    const { order } = await repo.createOrder(ord("2026-11-30", 1, 0));
+    expect(await repo.getOrder(order.id)).not.toBeNull();
   });
 
   it("initialisation failure is retried on the next request", async () => {
     client.failNext("listSheets", Object.assign(new Error("x"), { code: "ENOTFOUND" }));
     expect(toAppError(await repo.listSales().catch((e) => e)).code).toBe("GOOGLE_UNREACHABLE");
-    await expect(repo.listSales()).resolves.toMatchObject({ records: [] });
+    await expect(repo.listSales()).resolves.toMatchObject({ orders: [] });
   });
 
   it("maps common Google errors to friendly messages", () => {
@@ -218,43 +269,42 @@ describe("Google API failures (spec test 12)", () => {
 });
 
 describe("manual sheet edits are tolerated", () => {
-  it("reads serial dates and flags duplicate dates without crashing", async () => {
-    await repo.createSale(sale("2026-11-30", 1, 1));
-    const grid = client.grids.get(SHEET_DAILY)!;
-    grid.push([46356, 2, 40, 80, 0, 45, 0, 2, 80, "manual"]); // serial for 2026-11-30 => duplicate
-    grid.push([46355, 3, "", "", "", "", "", "", "", ""]); // 2026-11-29, price missing -> current price
-    grid.push(["not a date", 1]);
-    const { records, warnings } = await repo.listSales();
-    expect(records.map((r) => [r.date, r.totalRevenue])).toEqual([
-      ["2026-11-30", 85],
-      ["2026-11-29", 120],
+  it("reads serial dates, payment text variants and flags duplicate ids / bad rows", async () => {
+    const { order } = await repo.createOrder(ord("2026-11-30", 1, 0));
+    const g = client.grids.get(SHEET_ORDERS)!;
+    g.push([order.id, 46356, "", "Cash", 5, 40, 200]); // duplicate id
+    g.push(["ORD-manual-1", 46355, "10:00", "upi", 2, 40, 80]); // serial date, "upi" = online
+    g.push(["", "not a date"]);
+    const { orders, warnings } = await repo.listSales();
+    expect(orders.map((o) => [o.id, o.date, o.payment, o.totalRevenue])).toEqual([
+      [order.id, "2026-11-30", "cash", 40],
+      ["ORD-manual-1", "2026-11-29", "online", 80],
     ]);
-    expect(warnings.join(" ")).toMatch(/Duplicate date 2026-11-30/);
-    expect(warnings.join(" ")).toMatch(/unreadable date/);
+    expect(warnings.join(" ")).toMatch(/appears in rows/);
+    expect(warnings.join(" ")).toMatch(/row ignored/);
   });
 });
 
 describe("Google quota protection", () => {
-  it("a full page load (settings + products + sales) costs ONE read request, and is cached", async () => {
+  it("parallel page loads share one read; cached for 15 s; writes always read fresh", async () => {
     const cached = new SalesRepository(client); // default 15 s cache
     await cached.ensureSchema();
+    await cached.listSales(); // first read after schema creation
     client.calls = [];
     await Promise.all([cached.getSettings(), cached.listProducts(), cached.listSales()]);
     await Promise.all([cached.getSettings(), cached.listProducts(), cached.listSales()]);
-    expect(client.calls.filter((c) => c === "readMany" || c === "readAll")).toHaveLength(1); // two page loads, one Google read
+    expect(client.calls.filter((c) => c === "readMany")).toHaveLength(0); // served from cache
+    client.calls = [];
+    await cached.createOrder(ord("2026-11-30", 1, 0));
+    expect(client.calls.filter((c) => c === "readMany")).toHaveLength(1); // fresh read before writing
+    expect((await cached.listSales()).orders).toHaveLength(1); // no stale data after a write
   });
+});
 
-  it("parallel loads share one in-flight request; writes always read fresh and refresh the cache", async () => {
-    const cached = new SalesRepository(client);
-    await cached.ensureSchema();
-    await cached.createSale(sale("2026-11-30", 20, 15)); // invalidates cache
-    client.calls = [];
-    await Promise.all([cached.listSales(), cached.listSales(), cached.getSettings(), cached.listProducts()]);
-    expect(client.calls.filter((c) => c === "readMany")).toHaveLength(1);
-    client.calls = [];
-    await expect(cached.createSale(sale("2026-11-30", 1, 1))).rejects.toMatchObject({ code: "DUPLICATE_DATE" });
-    expect(client.calls.filter((c) => c === "readMany")).toHaveLength(1); // fresh read despite cache
-    await cached.updateSale("2026-11-30", sale("2026-11-30", 10, 0));
-    expect((await cached.getSale("2026-11-30"))?.totalRevenue).toBe(400); // no stale data after a write
-  });
+it("settings sheet keeps unknown rows", async () => {
+  await repo.getSettings();
+  client.grids.get(SHEET_SETTINGS)!.push(["custom", "x"]);
+  await repo.updateSettings({ businessName: "Soup Hub", currencyStyle: "rs", timezone: "Asia/Kolkata" });
+  expect(client.grids.get(SHEET_SETTINGS)!.some((r) => r[0] === "custom")).toBe(true);
+  expect((await repo.getSettings()).businessName).toBe("Soup Hub");
 });

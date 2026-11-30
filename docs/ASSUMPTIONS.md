@@ -1,7 +1,7 @@
 # Assumptions, Decisions & Limitations
 
 ## Assumptions
-1. One record per calendar day holds the **totals** for that day (not individual orders).
+1. Each customer **order** is one record with its payment method (Cash or Online). Daily figures are sums of orders. (Before 30 Nov 2026 the app stored one total per day; those days were migrated as one "Not recorded" order each.)
 2. "Today" and dates are in **India time (Asia/Kolkata)**; changeable in Settings.
 3. Sales cannot be entered for future dates (form check). Past dates are allowed, e.g. catching up.
 4. Quantities are whole numbers, 0–10,000 per product per day.

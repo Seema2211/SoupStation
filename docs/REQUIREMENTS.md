@@ -22,7 +22,12 @@
 - F3 Quick sales entry, daily revenue chart, recent sales.
 - F4 Animated soup illustration (lightweight).
 
-### Daily sales entry
+### Order entry (per customer, since 30 Nov 2026)
+- F5a Record each customer order separately: date, quantity per product, **payment: Cash or Online** (required).
+- F5b Many orders per day; daily figures are the sum of that day's orders, with cash and online totals.
+- F5c Edit or delete any order; duplicates from double-tap/retry are prevented by a per-submission order id.
+
+### Daily sales entry (original requirement, now served by orders)
 - F5 Fields: sales date (default today, business timezone), quantity per active product.
 - F6 Live calculation per product (`qty × price`), total quantity, total revenue.
 - F7 Validation (browser **and** server): whole numbers, not negative, empty = 0, at least one product > 0, valid date, not in the future (browser), max 10,000 per product per day.

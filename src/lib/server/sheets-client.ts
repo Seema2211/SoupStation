@@ -16,6 +16,8 @@ export interface SheetsClient {
   readAll(title: string): Promise<unknown[][]>;
   /** Read several whole sheets in ONE API request (counts as a single read against quota). */
   readMany(titles: string[]): Promise<Record<string, unknown[][]>>;
+  /** Overwrite a block of rows starting at column A of `startRow`. Idempotent. */
+  writeRows(title: string, startRow: number, rows: Cell[][]): Promise<void>;
   /** Overwrite one row starting at column A. Idempotent. */
   writeRow(title: string, rowNumber: number, values: Cell[]): Promise<void>;
   /** Append after the last row with data. NOT idempotent — callers verify before retrying. */
@@ -111,6 +113,18 @@ export class GoogleSheetsClient implements SheetsClient {
     const out: Record<string, unknown[][]> = {};
     titles.forEach((t, i) => (out[t] = (res.data.valueRanges?.[i]?.values ?? []) as unknown[][]));
     return out;
+  }
+
+  async writeRows(title: string, startRow: number, rows: Cell[][]) {
+    if (!rows.length) return;
+    await withRetry(() =>
+      this.api.spreadsheets.values.update({
+        spreadsheetId: this.id,
+        range: `${q(title)}!A${startRow}`,
+        valueInputOption: "RAW",
+        requestBody: { values: rows },
+      }),
+    );
   }
 
   async writeRow(title: string, rowNumber: number, values: Cell[]) {

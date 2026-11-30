@@ -81,6 +81,18 @@ docs/                      this documentation
 
 ### Sheets created automatically
 
+**Orders** (source of truth — one row per customer order)
+
+| Order ID | Date | Time | Payment | <Product> Qty / Price / Revenue … | Total Quantity | Total Revenue | Created At | Last Updated |
+|---|---|---|---|---|---|---|---|---|
+| ORD-1557bc7f-… | 2026-11-30 | 16:29 | Cash | 1 / 40 / 40 … | 2 | 85 | … | … |
+
+- Order IDs are generated in the browser per order form submission, so retrying or double-tapping Save returns the same order instead of a duplicate.
+- **Migration (one time):** when the Orders sheet is first created, every existing DailySales row is copied in as one order `MIG-<date>` with payment **Not recorded**, keeping its original prices. The ids are deterministic, so running it twice is harmless.
+
+**DailySales** is now a *derived summary* (one row per day, plus `Orders`, `Cash Revenue`, `Online Revenue`, `Not Recorded Revenue`). The app updates that day's row after every order change; if that update fails the order is still saved and the row is fixed on the next change for that day. The app never reads it as data.
+
+
 **DailySales** (row 1 = header; one row per day)
 
 | Date | Manchow Soup Qty | Manchow Soup Price | Manchow Soup Revenue | Manchow Soup with Papdi Qty | Manchow Soup with Papdi Price | Manchow Soup with Papdi Revenue | Total Quantity | Total Revenue | Last Updated |
