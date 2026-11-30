@@ -1,26 +1,116 @@
 @import "tailwindcss";
 
+/* SoupStation warm theme. Light-only by design: the app is a bright, warm daily-use tool. */
+@theme {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+
+  --color-cream-50: #fffdf9;
+  --color-cream-100: #fff8ef;
+  --color-cream-200: #fdeedb;
+  --color-cream-300: #f8dfc0;
+
+  --color-soup-50: #fff4ec;
+  --color-soup-100: #ffe4cf;
+  --color-soup-200: #fec59d;
+  --color-soup-400: #f9853f;
+  --color-soup-500: #ea580c;
+  --color-soup-600: #c2410c;
+  --color-soup-700: #9a3412;
+
+  --color-chili-500: #dc2626;
+  --color-chili-600: #b91c1c;
+
+  --color-broth-700: #5b3a29;
+  --color-broth-800: #3f271b;
+  --color-broth-900: #2a1a12;
+
+  /* Chart series (validated for colour-vision deficiency) */
+  --color-series-1: #ea580c;
+  --color-series-2: #0d9488;
+
+  --shadow-card: 0 1px 2px rgb(63 39 27 / 0.05), 0 8px 24px -12px rgb(63 39 27 / 0.18);
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-cream-100);
+  color: var(--color-broth-900);
+}
+
+/* Hide number-input spinners: big tap targets with +/- buttons are used instead. */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* ---- Steaming soup animation (pure CSS, ~0 KB, GPU-friendly) ---- */
+@keyframes steam-rise {
+  0% {
+    transform: translateY(6px) scaleX(1);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-22px) scaleX(1.25);
+    opacity: 0;
+  }
+}
+.steam {
+  animation: steam-rise 2.8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+.steam-2 {
+  animation-delay: 0.9s;
+}
+.steam-3 {
+  animation-delay: 1.8s;
+}
+
+@keyframes bowl-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+.bowl-bob {
+  animation: bowl-bob 3.2s ease-in-out infinite;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.fade-up {
+  animation: fade-up 0.35s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steam,
+  .bowl-bob,
+  .fade-up {
+    animation: none;
+  }
+  .steam {
+    opacity: 0.6;
+  }
 }
